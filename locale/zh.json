@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "界面字号",
+    "description": "把侧边栏、设置、菜单等界面文字整体放大一档，不改变会话内容字号。",
+    "detail": "docs/DETAIL.md"
+  }
+}

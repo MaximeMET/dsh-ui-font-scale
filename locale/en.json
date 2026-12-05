@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Interface font size",
+    "description": "Scales sidebar, settings, menus, and other interface text up one step without changing conversation text.",
+    "detail": "docs/DETAIL.md"
+  }
+}
