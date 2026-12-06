@@ -410,7 +410,6 @@ window.__ModuleLoader__.load({
         return {
           title: '界面字号',
           description: '界面文字与控件整体放大，不影响会话内容。',
-          suffix: '（默认）',
         };
       }
       return {
@@ -448,29 +447,97 @@ window.__ModuleLoader__.load({
       color: 'var(--dsw-alias-label-tertiary)',
       textWrap: 'pretty',
     };
-    const selectStyle = {
+    const controlStyle = {
       flex: 'none',
-      height: 'calc(36px * var(--dsh-ui-scale, 1))',
-      padding: '0 calc(12px * var(--dsh-ui-scale, 1))',
-      border: 'none',
-      borderRadius: 'var(--dsw-radius-md)',
-      background: 'var(--dsw-alias-bg-module-platform)',
-      color: 'var(--dsw-alias-label-primary)',
+      display: 'inline-flex',
+      alignItems: 'center',
+      gap: '0.571em',
       fontFamily: 'inherit',
       fontSize: 'var(--dsw-font-s-14-font-size, 14px)',
       lineHeight: 'var(--dsw-font-s-14-line-height, 22px)',
-      cursor: 'pointer',
     };
+    const stepperStyle = {
+      position: 'relative',
+      display: 'inline-flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      minWidth: '5.143em',
+      height: '2.571em',
+      borderRadius: 'var(--dsw-radius-md)',
+      background: 'var(--dsw-alias-bg-module-platform)',
+      color: 'var(--dsw-alias-label-primary)',
+    };
+    const valueStyle = {
+      minWidth: '1.286em',
+      textAlign: 'center',
+      fontSize: '1em',
+      lineHeight: '1.571em',
+      fontVariantNumeric: 'tabular-nums',
+    };
+    const unitStyle = {
+      fontSize: '1em',
+      lineHeight: '1.571em',
+      color: 'var(--dsw-alias-label-secondary)',
+    };
+    const arrowStyle = {
+      display: 'inline-flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      width: '1.214em',
+      height: '0.857em',
+      padding: 0,
+      border: 'none',
+      borderRadius: 'var(--dsw-radius-xs)',
+      background: 'color-mix(in srgb, var(--dsw-alias-bg-layer-1) 75%, transparent)',
+      color: 'var(--dsw-alias-label-primary)',
+      cursor: 'pointer',
+      fontFamily: 'inherit',
+      fontSize: '1em',
+      lineHeight: 1,
+    };
+    const arrowDisabledStyle = {
+      color: 'var(--dsw-alias-label-caption)',
+      cursor: 'default',
+    };
+
+    function chevron(up) {
+      return React.createElement(
+        'svg',
+        {
+          width: '0.643em',
+          height: '0.643em',
+          viewBox: '0 0 9 9',
+          'aria-hidden': 'true',
+          focusable: 'false',
+        },
+        React.createElement('path', {
+          d: up ? 'M1.5 6 4.5 3 7.5 6' : 'M1.5 3 4.5 6 7.5 3',
+          fill: 'none',
+          stroke: 'currentColor',
+          strokeWidth: 1.2,
+          strokeLinecap: 'round',
+          strokeLinejoin: 'round',
+        }),
+      );
+    }
 
     function createSettingsRow() {
       return function SettingsRow() {
         const api = window.__dshUiFontScale;
         const [value, setValue] = React.useState(() => sizeForScale(api ? api.scale : DEFAULT_SCALE));
+        const [hovered, setHovered] = React.useState(false);
+        const [focused, setFocused] = React.useState(false);
+        const [noHover] = React.useState(() => (
+          typeof window.matchMedia === 'function' ? window.matchMedia('(hover: none)').matches : false
+        ));
         const text = rowText();
-        const onChange = (event) => {
-          const next = Number(event.currentTarget.value);
-          const applied = api ? api.set(scaleForSize(next)) : scaleForSize(next);
-          setValue(sizeForScale(applied));
+        const minimum = FONT_SIZES[0];
+        const maximum = FONT_SIZES[FONT_SIZES.length - 1];
+        const step = (delta) => {
+          const next = Math.min(maximum, Math.max(minimum, value + delta));
+          if (next === value) return;
+          if (api) api.setSize(next);
+          setValue(next);
         };
         const baseId = React.useId();
         const titleId = `${baseId}-title`;
@@ -483,6 +550,7 @@ window.__ModuleLoader__.load({
           window.addEventListener('dsh-ui-font-scale', onScale);
           return () => window.removeEventListener('dsh-ui-font-scale', onScale);
         }, []);
+        const arrowsVisible = hovered || focused || noHover;
         return React.createElement(
           'div',
           { style: rowStyle },
@@ -493,19 +561,61 @@ window.__ModuleLoader__.load({
             React.createElement('div', { id: descriptionId, style: descriptionStyle }, text.description),
           ),
           React.createElement(
-            'select',
+            'div',
             {
-              value: String(value),
-              onChange,
-              style: selectStyle,
+              style: controlStyle,
+              role: 'group',
               'aria-labelledby': titleId,
               'aria-describedby': descriptionId,
             },
-            FONT_SIZES.map((size) => React.createElement(
-              'option',
-              { key: size, value: String(size) },
-              `${size}px${size === DEFAULT_FONT_SIZE ? text.suffix : ''}`,
-            )),
+            React.createElement(
+              'div',
+              {
+                style: stepperStyle,
+                onMouseEnter: () => setHovered(true),
+                onMouseLeave: () => setHovered(false),
+                onFocus: () => setFocused(true),
+                onBlur: () => setFocused(false),
+              },
+              React.createElement('span', { style: valueStyle }, value),
+              React.createElement(
+                'span',
+                {
+                  style: {
+                    position: 'absolute',
+                    right: '0.571em',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '0.143em',
+                    opacity: arrowsVisible ? 1 : 0,
+                    transition: 'opacity var(--ds-transition-duration-fast) var(--ds-ease-in-out)',
+                  },
+                },
+                React.createElement(
+                  'button',
+                  {
+                    type: 'button',
+                    style: value >= maximum ? { ...arrowStyle, ...arrowDisabledStyle } : arrowStyle,
+                    disabled: value >= maximum,
+                    'aria-label': '增大界面字号',
+                    onClick: () => step(1),
+                  },
+                  chevron(true),
+                ),
+                React.createElement(
+                  'button',
+                  {
+                    type: 'button',
+                    style: value <= minimum ? { ...arrowStyle, ...arrowDisabledStyle } : arrowStyle,
+                    disabled: value <= minimum,
+                    'aria-label': '减小界面字号',
+                    onClick: () => step(-1),
+                  },
+                  chevron(false),
+                ),
+              ),
+            ),
+            React.createElement('span', { style: unitStyle }, 'px'),
           ),
         );
       };
@@ -598,3 +708,4 @@ window.__ModuleLoader__.load({
     };
   },
 });
+
