@@ -4,10 +4,26 @@ window.__ModuleLoader__.load({
     'use strict';
 
     const React = require('react');
-    const DEFAULT_SCALE = 1.08;
+    const BASE_FONT_SIZE = 13;
+    const FONT_SIZES = [13, 14, 15, 16];
+    const DEFAULT_FONT_SIZE = 14;
+    const DEFAULT_SCALE = DEFAULT_FONT_SIZE / BASE_FONT_SIZE;
     const MIN_SCALE = 1;
-    const MAX_SCALE = 1.2;
+    const MAX_SCALE = FONT_SIZES[FONT_SIZES.length - 1] / BASE_FONT_SIZE;
     const STORAGE_KEY = 'dsh-ui-font-scale:factor';
+
+    function scaleForSize(size) {
+      return size / BASE_FONT_SIZE;
+    }
+
+    function sizeForScale(scale) {
+      const pixels = BASE_FONT_SIZE * scale;
+      let nearest = FONT_SIZES[0];
+      for (const size of FONT_SIZES) {
+        if (Math.abs(size - pixels) < Math.abs(nearest - pixels)) nearest = size;
+      }
+      return nearest;
+    }
 
     const TOKEN_NAMES = [
       'xl-24',
@@ -333,6 +349,10 @@ window.__ModuleLoader__.load({
       document.documentElement.style.removeProperty('--dsh-ui-scale');
     }
 
+    function setSize(size) {
+      return setScale(scaleForSize(size));
+    }
+
     function setScale(next) {
       factor = clampScale(next);
       disabled = false;
@@ -376,7 +396,9 @@ window.__ModuleLoader__.load({
 
     function announce() {
       try {
-        window.dispatchEvent(new CustomEvent('dsh-ui-font-scale', { detail: { scale: factor } }));
+        window.dispatchEvent(new CustomEvent('dsh-ui-font-scale', {
+          detail: { scale: factor, size: sizeForScale(factor) },
+        }));
       } catch (error) {
         /* Older embedded browsers may lack CustomEvent. */
       }
@@ -441,15 +463,14 @@ window.__ModuleLoader__.load({
     };
 
     function createSettingsRow() {
-      const choices = [1, 1.04, 1.08, 1.12, 1.16, 1.2];
       return function SettingsRow() {
         const api = window.__dshUiFontScale;
-        const [value, setValue] = React.useState(api ? api.scale : DEFAULT_SCALE);
+        const [value, setValue] = React.useState(() => sizeForScale(api ? api.scale : DEFAULT_SCALE));
         const text = rowText();
         const onChange = (event) => {
           const next = Number(event.currentTarget.value);
-          const applied = api ? api.set(next) : next;
-          setValue(applied);
+          const applied = api ? api.set(scaleForSize(next)) : scaleForSize(next);
+          setValue(sizeForScale(applied));
         };
         const baseId = React.useId();
         const titleId = `${baseId}-title`;
@@ -457,7 +478,7 @@ window.__ModuleLoader__.load({
         React.useEffect(() => {
           const onScale = (event) => {
             const next = event && event.detail ? event.detail.scale : undefined;
-            if (typeof next === 'number') setValue(next);
+            if (typeof next === 'number') setValue(sizeForScale(next));
           };
           window.addEventListener('dsh-ui-font-scale', onScale);
           return () => window.removeEventListener('dsh-ui-font-scale', onScale);
@@ -480,10 +501,10 @@ window.__ModuleLoader__.load({
               'aria-labelledby': titleId,
               'aria-describedby': descriptionId,
             },
-            choices.map((choice) => React.createElement(
+            FONT_SIZES.map((size) => React.createElement(
               'option',
-              { key: choice, value: String(choice) },
-              `${Math.round(choice * 100)}%${choice === DEFAULT_SCALE ? text.suffix : ''}`,
+              { key: size, value: String(size) },
+              `${size}px${size === DEFAULT_FONT_SIZE ? text.suffix : ''}`,
             )),
           ),
         );
@@ -516,10 +537,17 @@ window.__ModuleLoader__.load({
           get scale() {
             return factor;
           },
+          get size() {
+            return sizeForScale(factor);
+          },
+          get sizes() {
+            return FONT_SIZES.slice();
+          },
           get disabled() {
             return disabled;
           },
           set: setScale,
+          setSize,
           enable,
           disable,
           rescan: scan,
