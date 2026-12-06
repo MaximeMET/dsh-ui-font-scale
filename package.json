@@ -1,7 +1,6 @@
 {
   "name": "dsh-ui-font-scale",
-  "version": "1.2.0",
-  "private": true,
+  "version": "1.2.1",
   "description": "Scale DSH interface typography one step larger without changing conversation text.",
   "type": "module",
   "exports": {
@@ -31,5 +30,24 @@
       "platform": "web",
       "immediately": true
     }
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "ui",
+    "font-size",
+    "typography"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MaximeMET/dsh-ui-font-scale.git"
+  },
+  "homepage": "https://github.com/MaximeMET/dsh-ui-font-scale#readme",
+  "bugs": {
+    "url": "https://github.com/MaximeMET/dsh-ui-font-scale/issues"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }
