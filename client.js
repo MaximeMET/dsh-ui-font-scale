@@ -5,7 +5,7 @@ window.__ModuleLoader__.load({
 
     const React = require('react');
     const BASE_FONT_SIZE = 13;
-    const FONT_SIZES = [13, 14, 15, 16];
+    const FONT_SIZES = [13, 14, 15, 16, 17, 18, 19, 20];
     const DEFAULT_FONT_SIZE = 14;
     const DEFAULT_SCALE = DEFAULT_FONT_SIZE / BASE_FONT_SIZE;
     const MIN_SCALE = 1;
@@ -70,6 +70,7 @@ window.__ModuleLoader__.load({
 
     const CONTENT_SELECTOR = /\.markdown\b|\[data-conversation|\.md-|\.code(?:_|\.|\b)|\.codeBlock/i;
     const CHROME_SELECTOR = /titlebar|window-controls|windowControls|data-windows-titlebar|scrollbar/i;
+    const SWITCH_SELECTOR = /switch/i;
 
     function clampScale(value) {
       const number = Number(value);
@@ -100,6 +101,7 @@ window.__ModuleLoader__.load({
     const ruleOriginals = new Map();
     const tokenOriginals = new Map();
     const verticalOriginals = new Map();
+    const zoomRules = new Set();
 
     function formatPx(value) {
       const rounded = Math.round(value * 100) / 100;
@@ -150,6 +152,7 @@ window.__ModuleLoader__.load({
     function skipVerticalRule(rule) {
       const selector = rule.selectorText || '';
       if (selector === '') return true;
+      if (SWITCH_SELECTOR.test(selector) || /thumb/i.test(selector)) return true;
       if (CONTENT_SELECTOR.test(selector) || CHROME_SELECTOR.test(selector)) return true;
       return /^(?:\*|html|body|:root|#root)(?:\b|$)/i.test(selector.trim());
     }
@@ -206,6 +209,16 @@ window.__ModuleLoader__.load({
     function scaleRule(rule) {
       const style = rule.style;
       if (!style) return;
+      if (/thumb/i.test(rule.selectorText || '')) {
+        zoomRules.add(rule);
+        style.setProperty('zoom', '1');
+        return;
+      }
+      if (SWITCH_SELECTOR.test(rule.selectorText || '')) {
+        zoomRules.add(rule);
+        style.setProperty('zoom', String(factor));
+        return;
+      }
 
       let original = ruleOriginals.get(rule);
       if (original === undefined) {
@@ -339,6 +352,14 @@ window.__ModuleLoader__.load({
         }
       }
       verticalOriginals.clear();
+      for (const rule of zoomRules) {
+        try {
+          rule.style.removeProperty('zoom');
+        } catch (error) {
+          /* A detached rule is already inert. */
+        }
+      }
+      zoomRules.clear();
 
       const body = document.body;
       if (body) {
@@ -708,4 +729,3 @@ window.__ModuleLoader__.load({
     };
   },
 });
-
