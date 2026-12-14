@@ -70,7 +70,9 @@ window.__ModuleLoader__.load({
 
     const CONTENT_SELECTOR = /\.markdown\b|\[data-conversation|\.md-|\.code(?:_|\.|\b)|\.codeBlock/i;
     const CHROME_SELECTOR = /titlebar|window-controls|windowControls|data-windows-titlebar|scrollbar/i;
-    const SWITCH_SELECTOR = /switch/i;
+    // Match only the base classes. State rules can mention both the track and its child.
+    const SWITCH_TRACK = /^\.(?:dshDesktopSettingsToggle|(?:[\w-]+_)?switch)$/;
+    const SWITCH_THUMB = /^\.(?:dshDesktopSettingsToggleKnob|(?:[\w-]+_)?(?:thumb|switchKnob))$/;
 
     function clampScale(value) {
       const number = Number(value);
@@ -100,8 +102,7 @@ window.__ModuleLoader__.load({
 
     const ruleOriginals = new Map();
     const tokenOriginals = new Map();
-    const verticalOriginals = new Map();
-    const zoomRules = new Set();
+    const dimensionOriginals = new Map();
 
     function formatPx(value) {
       const rounded = Math.round(value * 100) / 100;
@@ -152,21 +153,20 @@ window.__ModuleLoader__.load({
     function skipVerticalRule(rule) {
       const selector = rule.selectorText || '';
       if (selector === '') return true;
-      if (SWITCH_SELECTOR.test(selector) || /thumb/i.test(selector)) return true;
       if (CONTENT_SELECTOR.test(selector) || CHROME_SELECTOR.test(selector)) return true;
       return /^(?:\*|html|body|:root|#root)(?:\b|$)/i.test(selector.trim());
     }
 
-    function savedVertical(rule, property) {
-      const saved = verticalOriginals.get(rule);
+    function savedDimension(rule, property) {
+      const saved = dimensionOriginals.get(rule);
       return saved === undefined ? undefined : saved.get(property);
     }
 
-    function rememberVertical(rule, property, style, value) {
-      let saved = verticalOriginals.get(rule);
+    function rememberDimension(rule, property, style, value) {
+      let saved = dimensionOriginals.get(rule);
       if (saved === undefined) {
         saved = new Map();
-        verticalOriginals.set(rule, saved);
+        dimensionOriginals.set(rule, saved);
       }
       if (!saved.has(property)) saved.set(property, { value, priority: style.getPropertyPriority(property) });
       return saved.get(property);
@@ -179,23 +179,23 @@ window.__ModuleLoader__.load({
     }
 
     function scaleSquareWidth(rule, style, height) {
-      const saved = savedVertical(rule, 'width');
+      const saved = savedDimension(rule, 'width');
       const raw = saved === undefined ? style.getPropertyValue('width') : saved.value;
       const width = parseSinglePx(raw);
       if (width === null || Math.abs(width) <= 1 || Math.abs(width) > 80) return;
       if (Math.abs(Math.abs(width) - Math.abs(height)) > 1) return;
-      const original = saved === undefined ? rememberVertical(rule, 'width', style, raw) : saved;
+      const original = saved === undefined ? rememberDimension(rule, 'width', style, raw) : saved;
       style.setProperty('width', scaleVerticalValue(original.value), original.priority);
     }
 
     function scaleVertical(rule, style, property) {
-      const saved = savedVertical(rule, property);
+      const saved = savedDimension(rule, property);
       if (saved === undefined) {
         const raw = style.getPropertyValue(property);
         if (raw === '' || hasContentVariable(raw)) return;
         const amount = parseSinglePx(raw);
         if (amount === null || Math.abs(amount) <= 1 || Math.abs(amount) > verticalLimit(property)) return;
-        rememberVertical(rule, property, style, raw);
+        rememberDimension(rule, property, style, raw);
         return;
       }
       if (!saved.value) return;
@@ -206,19 +206,32 @@ window.__ModuleLoader__.load({
       }
     }
 
+    function scaleSwitch(rule) {
+      const { selectorText, style } = rule;
+      const track = SWITCH_TRACK.test(selectorText);
+      if (!track && !SWITCH_THUMB.test(selectorText)) return false;
+
+      // Some modules also call a whole settings row or a text button "switch".
+      // Use the original sizes so a rescan cannot turn one into a capsule.
+      const width = savedDimension(rule, 'width')?.value ?? style.getPropertyValue('width');
+      const height = savedDimension(rule, 'height')?.value ?? style.getPropertyValue('height');
+      const radius = style.getPropertyValue('border-radius');
+      const round = radius === '50%' || parseSinglePx(radius) >= parseSinglePx(height) / 2;
+      if (!round) return false;
+      if (!track) return width === '16px' && height === '16px';
+      const standard = width === '36px' && height === '20px';
+      const market = width === '38px' && height === '22px';
+      if (!standard && !market) return false;
+
+      // One zoom scales padding, thumb and its translate/left motion together.
+      const original = rememberDimension(rule, 'zoom', style, style.getPropertyValue('zoom'));
+      style.setProperty('zoom', String(factor), original.priority);
+      return true;
+    }
+
     function scaleRule(rule) {
       const style = rule.style;
-      if (!style) return;
-      if (/thumb/i.test(rule.selectorText || '')) {
-        zoomRules.add(rule);
-        style.setProperty('zoom', '1');
-        return;
-      }
-      if (SWITCH_SELECTOR.test(rule.selectorText || '')) {
-        zoomRules.add(rule);
-        style.setProperty('zoom', String(factor));
-        return;
-      }
+      if (!style || scaleSwitch(rule)) return;
 
       let original = ruleOriginals.get(rule);
       if (original === undefined) {
@@ -331,7 +344,7 @@ window.__ModuleLoader__.load({
       document.addEventListener('load', onResourceLoad, true);
     }
 
-    function restore() {
+    function restoreRules() {
       for (const [rule, original] of ruleOriginals) {
         try {
           restoreProperty(rule.style, 'font', original.font, original.fontPriority);
@@ -342,7 +355,7 @@ window.__ModuleLoader__.load({
       }
       ruleOriginals.clear();
 
-      for (const [rule, saved] of verticalOriginals) {
+      for (const [rule, saved] of dimensionOriginals) {
         try {
           for (const [property, original] of saved) {
             restoreProperty(rule.style, property, original.value, original.priority);
@@ -351,16 +364,11 @@ window.__ModuleLoader__.load({
           /* A detached rule is already inert. */
         }
       }
-      verticalOriginals.clear();
-      for (const rule of zoomRules) {
-        try {
-          rule.style.removeProperty('zoom');
-        } catch (error) {
-          /* A detached rule is already inert. */
-        }
-      }
-      zoomRules.clear();
+      dimensionOriginals.clear();
+    }
 
+    function restore() {
+      restoreRules();
       const body = document.body;
       if (body) {
         for (const property of tokenOriginals.keys()) body.style.removeProperty(property);
