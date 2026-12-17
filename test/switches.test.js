@@ -6,14 +6,62 @@ import { runInNewContext } from 'node:vm';
 // Exercise the shipped, single-file client's rule transforms without starting DSH.
 // Expose only the factory's private transforms in this test copy.
 const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
-function transforms() {
+function transforms(
+  document = { querySelector: () => null, createElement: () => ({ dataset: {}, remove() {} }) },
+  MutationObserverImpl = class { observe() {} disconnect() {} },
+) {
   const code = source.replace('const initial = readState();', 'const initial = { scale: 1 };')
     .replace('const SettingsRow = createSettingsRow();', `
-      return { scaleRule, restoreRules, sizes: FONT_SIZES, setSize(size) { factor = clampScale(scaleForSize(size)); return factor; } };
+      return { scaleRule, restoreRules, scaleCaptionMenu, restoreCaptionMenu, watchCaptionMenu, sizes: FONT_SIZES,
+        setSize(size) { factor = clampScale(scaleForSize(size)); return factor; } };
     `);
   let client;
-  runInNewContext(code, { window: { __ModuleLoader__: { load({ factory }) { client = factory(() => undefined); } } } });
+  runInNewContext(code, {
+    document,
+    MutationObserver: MutationObserverImpl,
+    window: { __ModuleLoader__: { load({ factory }) { client = factory(() => undefined); } } },
+  });
   return client;
+}
+
+function captionMenuDocument(mounted = true) {
+  const makeHost = () => {
+    const styles = [];
+    const shadowRoot = {
+      append(style) {
+        styles.push(style);
+        style.parentNode = this;
+      },
+      remove(style) {
+        const index = styles.indexOf(style);
+        if (index >= 0) styles.splice(index, 1);
+      },
+    };
+    return {
+      host: { nodeType: 1, shadowRoot, matches: selector => selector === '[data-windows-menu]' },
+      styles,
+    };
+  };
+  let current = mounted ? makeHost() : null;
+  const document = {
+    body: {},
+    querySelector: selector => selector === '[data-windows-menu]' ? current?.host ?? null : null,
+    createElement: tagName => ({
+      tagName,
+      dataset: {},
+      textContent: '',
+      remove() {
+        this.parentNode?.remove(this);
+        this.parentNode = undefined;
+      },
+    }),
+  };
+  return {
+    document,
+    get current() { return current; },
+    replace() { current = makeHost(); },
+    remove() { current = null; },
+  };
 }
 
 // A declaration map records writes and priority changes. No layout is simulated.
@@ -107,4 +155,54 @@ test('same-name rows and buttons still scale their own text and spacing exactly 
   client.restoreRules();
   assert.equal(row.style.getPropertyValue('padding-top'), '12px');
   assert.equal(button.style.getPropertyValue('font-size'), '12px');
+});
+
+test('Windows caption menu labels scale and clean up without touching native popup menus', () => {
+  const dom = captionMenuDocument();
+  const client = transforms(dom.document);
+  client.setSize(13);
+  client.scaleCaptionMenu();
+  assert.equal(dom.current.styles.length, 1);
+  assert.match(dom.current.styles[0].textContent, /font-size: 14px !important/);
+
+  client.setSize(20);
+  client.scaleCaptionMenu();
+  client.scaleCaptionMenu();
+  assert.equal(dom.current.styles.length, 1);
+  assert.match(dom.current.styles[0].textContent, /font-size: 21\.53px !important/);
+  assert.match(dom.current.styles[0].textContent, /\[role="menubar"\] > button/);
+
+  const previous = dom.current;
+  dom.replace();
+  client.scaleCaptionMenu();
+  assert.equal(previous.styles.length, 0);
+  assert.equal(dom.current.styles.length, 1);
+  client.restoreCaptionMenu();
+  assert.equal(dom.current.styles.length, 0);
+});
+
+test('caption menu observer stops after the Windows host mounts', () => {
+  const dom = captionMenuDocument(false);
+  const observers = [];
+  class TestMutationObserver {
+    constructor(callback) {
+      this.callback = callback;
+      this.disconnected = false;
+      observers.push(this);
+    }
+    observe() {}
+    disconnect() { this.disconnected = true; }
+    notify(records) { if (!this.disconnected) this.callback(records); }
+  }
+  const client = transforms(dom.document, TestMutationObserver);
+  client.watchCaptionMenu();
+  assert.equal(observers.length, 1);
+
+  dom.replace();
+  observers[0].notify([{ addedNodes: [dom.current.host], removedNodes: [] }]);
+  assert.equal(dom.current.styles.length, 1);
+  assert.equal(observers[0].disconnected, true);
+
+  client.restoreCaptionMenu();
+  assert.equal(dom.current.styles.length, 0);
 });

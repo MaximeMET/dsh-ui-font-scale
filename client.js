@@ -69,6 +69,7 @@ window.__ModuleLoader__.load({
     ];
 
     const CONTENT_SELECTOR = /\.markdown\b|\[data-conversation|\.md-|\.code(?:_|\.|\b)|\.codeBlock/i;
+    // Native popup menus and non-client title-bar controls live outside page CSS.
     const CHROME_SELECTOR = /titlebar|window-controls|windowControls|data-windows-titlebar|scrollbar/i;
     // Match only the base classes. State rules can mention both the track and its child.
     const SWITCH_TRACK = /^\.(?:dshDesktopSettingsToggle|(?:[\w-]+_)?switch)$/;
@@ -95,10 +96,13 @@ window.__ModuleLoader__.load({
     let factor = initial.scale;
     let disabled = initial.disabled;
     let observer;
+    let menuObserver;
     let scanTimer;
     let retryTimer;
     let scheduled = [];
     let installed = false;
+    let captionMenuRoot;
+    let captionMenuStyle;
 
     const ruleOriginals = new Map();
     const tokenOriginals = new Map();
@@ -263,6 +267,47 @@ window.__ModuleLoader__.load({
       }
     }
 
+    function restoreCaptionMenu() {
+      if (captionMenuStyle) captionMenuStyle.remove();
+      captionMenuStyle = undefined;
+      captionMenuRoot = undefined;
+    }
+
+    function scaleCaptionMenu() {
+      const shadowRoot = document.querySelector('[data-windows-menu]')?.shadowRoot;
+      if (disabled || !shadowRoot) {
+        restoreCaptionMenu();
+        return;
+      }
+      if (captionMenuRoot !== shadowRoot) {
+        restoreCaptionMenu();
+        captionMenuRoot = shadowRoot;
+        captionMenuStyle = document.createElement('style');
+        captionMenuStyle.dataset.dshUiFontScale = 'caption-menu';
+        shadowRoot.append(captionMenuStyle);
+      }
+      captionMenuStyle.textContent = `[role="menubar"] > button { font-size: ${formatPx(14 * factor)} !important; }`;
+    }
+
+    function containsCaptionMenu(node) {
+      return node && node.nodeType === 1
+        && (node.matches?.('[data-windows-menu]') || node.querySelector?.('[data-windows-menu]'));
+    }
+
+    function watchCaptionMenu() {
+      if (menuObserver !== undefined || !document.body || document.querySelector('[data-windows-menu]')?.shadowRoot) return;
+      menuObserver = new MutationObserver((records) => {
+        if (records.some((record) => [...record.addedNodes, ...record.removedNodes].some(containsCaptionMenu))) {
+          scaleCaptionMenu();
+          if (document.querySelector('[data-windows-menu]')?.shadowRoot && menuObserver) {
+            menuObserver.disconnect();
+            menuObserver = undefined;
+          }
+        }
+      });
+      menuObserver.observe(document.body, { childList: true, subtree: true });
+    }
+
     function walkRules(rules) {
       if (!rules) return;
       for (let index = 0; index < rules.length; index += 1) {
@@ -324,6 +369,7 @@ window.__ModuleLoader__.load({
       applyTokens();
       document.documentElement.dataset.dshUiFontScale = String(factor);
       document.documentElement.style.setProperty('--dsh-ui-scale', String(factor));
+      scaleCaptionMenu();
     }
 
     function scheduleScan() {
@@ -341,6 +387,7 @@ window.__ModuleLoader__.load({
       if (observer !== undefined) return;
       observer = new MutationObserver(scheduleScan);
       observer.observe(document.head, { childList: true, subtree: true });
+      watchCaptionMenu();
       document.addEventListener('load', onResourceLoad, true);
     }
 
@@ -369,6 +416,7 @@ window.__ModuleLoader__.load({
 
     function restore() {
       restoreRules();
+      restoreCaptionMenu();
       const body = document.body;
       if (body) {
         for (const property of tokenOriginals.keys()) body.style.removeProperty(property);
@@ -704,6 +752,10 @@ window.__ModuleLoader__.load({
         if (observer !== undefined) {
           observer.disconnect();
           observer = undefined;
+        }
+        if (menuObserver !== undefined) {
+          menuObserver.disconnect();
+          menuObserver = undefined;
         }
         document.removeEventListener('load', onResourceLoad, true);
         restore();
